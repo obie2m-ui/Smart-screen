@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1110">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Ambient smart screen</title>
+<meta name="claude:search" content="A phone smart screen dashboard with a clock, 17:7 eating window countdown, sample weather, daily JLPT kanji, movement prompts with a timer, and evening quotes.">
+<style>
+    /* =====================================================================
+       THEME TOKENS
+       Day mode = calm OLED matte dark; Evening mode = warm, dimmed e-ink
+       Toggle via <body data-mode="day" | "evening">
+       ===================================================================== */
+    :root {
+      --bg: #0f1110;
+      --surface: #171a18;
+      --surface-hover: #1e221f;
+      --border: #262b28;
+      --text-primary: #eceae2;
+      --text-secondary: #9aa096;
+      --text-muted: #686e66;
+      --accent: #a6b89a;       /* muted sage */
+      --accent-warm: #c9a97c;  /* soft ochre */
+      --bar-track: #252926;
+      --radius: 16px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-serif: Georgia, "Times New Roman", serif;
+    }
+
+    body[data-mode="evening"] {
+      --bg: #0b0907;
+      --surface: #14100d;
+      --surface-hover: #1b1612;
+      --border: #2a211b;
+      --text-primary: #dfd2be;
+      --text-secondary: #9b8c79;
+      --text-muted: #695d4f;
+      --accent: #c99e6e;       /* warm amber */
+      --accent-warm: #b9825a;
+      --bar-track: #221b16;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      padding: 24px;
+      transition: background-color 0.4s ease, color 0.4s ease;
+    }
+
+    .dashboard {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .clock-group {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+    }
+
+    .clock {
+      font-size: 2.25rem;
+      font-weight: 300;
+      letter-spacing: -0.02em;
+    }
+
+    .date {
+      font-size: 0.95rem;
+      color: var(--text-secondary);
+    }
+
+    .mode-toggle {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn {
+      background: var(--surface);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .btn:hover,
+    .btn.active {
+      background: var(--surface-hover);
+      color: var(--text-primary);
+      border-color: var(--accent);
+    }
+
+    /* Main Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: background-color 0.4s ease, border-color 0.4s ease;
+    }
+
+    .card-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Span helpers */
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-6 { grid-column: span 6; }
+    .span-12 { grid-column: span 12; }
+
+    @media (max-width: 820px) {
+      .span-7, .span-5, .span-6 {
+        grid-column: span 12;
+      }
+    }
+
+    /* Fasting Window Card */
+    .fasting-status {
+      font-size: 1.5rem;
+      font-weight: 400;
+    }
+
+    .fasting-sub {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: var(--bar-track);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+      width: 0%;
+      transition: width 0.5s ease;
+    }
+
+    .fasting-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    /* Weather Card */
+    .weather-main {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .weather-temp {
+      font-size: 2.5rem;
+      font-weight: 300;
+    }
+
+    .weather-desc {
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+    }
+
+    .weather-details {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+
+    .weather-details span {
+      display: block;
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      margin-bottom: 2px;
+    }
+
+    /* Daily Kanji Card */
+    .kanji-hero {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .kanji-char {
+      font-size: 3.6rem;
+      line-height: 1;
+      color: var(--accent);
+      font-weight: 400;
+    }
+
+    .kanji-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .kanji-meaning {
+      font-size: 1.25rem;
+      font-weight: 500;
+    }
+
+    .kanji-reading {
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+    }
+
+    .kanji-romaji {
+      font-size: 0.82rem;
+      color: var(--accent-warm);
+      letter-spacing: 0.02em;
+    }
+
+    .kanji-example {
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .example-jp {
+      font-size: 1.05rem;
+    }
+
+    .example-reading {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+    }
+
+    .example-en {
+      font-size: 0.84rem;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    /* Adaptive Movement / Reflection Card */
+    .adaptive-title {
+      font-size: 1.35rem;
+      font-weight: 400;
+      line-height: 1.35;
+    }
+
+    .adaptive-body {
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+
+    .quote-text {
+      font-family: var(--font-serif);
+      font-size: 1.2rem;
+      line-height: 1.6;
+      color: var(--text-primary);
+    }
+
+    .quote-author {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .timer-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: auto;
+      padding-top: 8px;
+    }
+
+    .timer-display {
+      font-variant-numeric: tabular-nums;
+      font-size: 1.1rem;
+      color: var(--accent);
+    }
+
+    /* Footer milestones */
+    .footer-bar {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      padding-top: 8px;
+    }
+
+    .done {
+      opacity: 0.5;
+    }
+  
+    /* Huawei P30: about 360px wide in portrait, 780px in landscape */
+    :root { color-scheme: dark; }
+    body { padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); min-height: 100%; }
+    .dashboard { gap: 10px; }
+    .btn { min-height: 34px; white-space: nowrap; }
+
+    @media (max-width: 500px) {
+      .topbar { align-items: center; padding-bottom: 8px; gap: 6px; }
+      .clock-group { flex-direction: column; gap: 0; }
+      .clock { font-size: 2.4rem; line-height: 1.05; }
+      .date { font-size: 0.8rem; }
+      .mode-toggle { gap: 5px; }
+      .btn { padding: 5px 10px; }
+      .grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      .grid > .card { grid-column: auto; }
+      .card { padding: 12px 14px; gap: 8px; }
+      .card-label { font-size: 0.66rem; letter-spacing: 0.08em; gap: 8px; }
+      .fasting-status { font-size: 1.25rem; }
+      .weather-temp { font-size: 1.9rem; }
+      .weather-details { padding-top: 8px; }
+      .kanji-char { font-size: 3rem; }
+      .kanji-meaning { font-size: 1.1rem; }
+      .kanji-example { padding-top: 8px; gap: 2px; }
+      .adaptive-title { font-size: 1.1rem; }
+      .adaptive-body { font-size: 0.85rem; line-height: 1.45; }
+      .quote-text { font-size: 1.05rem; line-height: 1.5; }
+      .timer-row { padding-top: 8px; }
+      .footer-bar { font-size: 0.75rem; gap: 4px; padding-top: 0; }
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      body { padding-block: 6px; }
+      .dashboard { gap: 6px; }
+      .topbar { padding-bottom: 4px; }
+      .clock { font-size: 1.7rem; }
+      .btn { min-height: 28px; padding: 3px 10px; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .grid > .card { grid-column: auto; }
+      .card { padding: 8px 12px; gap: 5px; }
+      .card-label { font-size: 0.64rem; }
+      .fasting-status { font-size: 1.1rem; }
+      .weather-temp { font-size: 1.7rem; }
+      .weather-details { padding-top: 4px; }
+      .kanji-char { font-size: 2.4rem; }
+      .kanji-meaning { font-size: 1rem; }
+      .kanji-example { padding-top: 4px; gap: 0; }
+      .adaptive-title { font-size: 1rem; }
+      .adaptive-body { font-size: 0.8rem; line-height: 1.35; }
+      .quote-text { font-size: 0.95rem; line-height: 1.4; }
+      .timer-row { padding-top: 4px; }
+      .footer-bar { font-size: 0.7rem; padding-top: 0; }
+    }
+
+    b { font-weight: 400; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-mode="day">
+
+<main class="dashboard">
+    <!-- Top Clock & Theme Mode -->
+    <header class="topbar">
+      <div class="clock-group">
+        <div id="clock" class="clock">--:--</div>
+        <div id="date" class="date">Loading...</div>
+      </div>
+      <div class="mode-toggle" role="group" aria-label="Dashboard mode">
+        <button id="btn-awake" class="btn" type="button" aria-pressed="false" hidden>Keep on</button>
+        <button id="btn-day" class="btn active" type="button">Day</button>
+        <button id="btn-evening" class="btn" type="button">Evening</button>
+      </div>
+    </header>
+
+    <!-- Primary Cards Grid -->
+    <section class="grid">
+      <!-- 1. Fasting Window Countdown -->
+      <article class="card span-7" id="card-fasting">
+        <div class="card-label">
+          <span>Fasting (17:7)</span>
+          <span id="fasting-window-label">Eating 09:15 – 16:15</span>
+        </div>
+        <div id="fasting-status" class="fasting-status">Calculating...</div>
+        <div id="fasting-sub" class="fasting-sub"></div>
+        <div class="progress-track">
+          <div id="fasting-progress" class="progress-fill"></div>
+        </div>
+        <div class="fasting-meta">
+          <span id="fasting-start">09:15</span>
+          <span id="fasting-pct">0%</span>
+          <span id="fasting-end">16:15</span>
+        </div>
+      </article>
+
+      <!-- 2. Local Weather (Matsumoto / Hotaka) -->
+      <article class="card span-5" id="card-weather">
+        <div class="card-label">
+          <button id="btn-place" class="btn" type="button">Matsumoto</button>
+          <span id="wx-status">Loading…</span>
+        </div>
+        <div class="weather-main">
+          <div id="wx-temp" class="weather-temp">--°C</div>
+          <div id="wx-desc" class="weather-desc">Waiting for weather</div>
+        </div>
+        <div class="weather-details">
+          <div><span>Humidity</span><b id="wx-hum">--</b></div>
+          <div><span>Wind</span><b id="wx-wind">--</b></div>
+          <div><span>US AQI</span><b id="wx-aqi">--</b></div>
+        </div>
+      </article>
+
+      <!-- 3. Daily Kanji Card (with Hiragana + Romaji) -->
+      <article class="card span-6" id="card-kanji">
+        <div class="card-label">
+          <span id="kanji-level">JLPT N4</span>
+          <button id="btn-next-kanji" class="btn" type="button">Next Kanji</button>
+        </div>
+        <div class="kanji-hero">
+          <div id="kanji-char" lang="ja" class="kanji-char">静</div>
+          <div class="kanji-info">
+            <div id="kanji-meaning" class="kanji-meaning">Quiet / Still</div>
+            <div id="kanji-reading" lang="ja" class="kanji-reading">しず(か) ・ セイ / ジョウ</div>
+            <div id="kanji-romaji" class="kanji-romaji">shizu(ka) · sei / jou</div>
+          </div>
+        </div>
+        <div class="kanji-example">
+          <div id="example-jp" lang="ja" class="example-jp">朝は部屋が静かです。</div>
+          <div id="example-reading" lang="ja" class="example-reading">あさは へやが しずかです。 (asa wa heya ga shizuka desu.)</div>
+          <div id="example-en" class="example-en">The room is quiet in the morning.</div>
+        </div>
+      </article>
+
+      <!-- 4. Adaptive Card: Movement (Day) / Reflection (Evening) -->
+      <article class="card span-6" id="card-adaptive">
+        <div class="card-label">
+          <span id="adaptive-label">Movement &amp; Recovery</span>
+          <button id="btn-next-adaptive" class="btn" type="button">Swap</button>
+        </div>
+
+        <!-- Day Content -->
+        <div id="adaptive-day">
+          <h2 id="movement-title" class="adaptive-title"></h2>
+          <p id="movement-body" class="adaptive-body"></p>
+          <div class="timer-row">
+            <button id="btn-timer" class="btn" type="button">Start Timer</button>
+            <button id="btn-done" class="btn" type="button">Mark Done</button>
+            <span id="timer-display" class="timer-display"></span>
+          </div>
+        </div>
+
+        <!-- Evening Content -->
+        <div id="adaptive-evening" hidden>
+          <blockquote id="quote-text" class="quote-text"></blockquote>
+          <p id="quote-author" class="quote-author"></p>
+        </div>
+      </article>
+    </section>
+
+    <!-- Subtle Upcoming Milestones -->
+    <footer class="footer-bar">
+      <span>Next shift: <strong>Hotaka</strong></span>
+      <span>Visitors (Feb 2027) ・ Primavera Sound Porto (Jun 2027)</span>
+      <span>Weather: <a href="https://open-meteo.com/" style="color:inherit">Open-Meteo.com</a></span>
+    </footer>
+  </main>
+<script>
+document.body.dataset.mode = "day";
+
+    /* =====================================================================
+       CONFIGURATION & DATA
+       Designed to be cleanly swapped out for local JSON or API fetches.
+       ===================================================================== */
+    const CONFIG = {
+      eatingStartHour: 9,
+      eatingStartMinute: 15,
+      eatingEndHour: 16,
+      eatingEndMinute: 15,
+      eveningSwitchHour: 19,
+    };
+
+    const KANJI_LIST = [
+      {
+        char: "静",
+        level: "JLPT N4",
+        meaning: "Quiet / Still",
+        hiragana: "しず(か) ・ セイ / ジョウ",
+        romaji: "shizu(ka) · sei / jou",
+        exampleJp: "朝は部屋が静かです。",
+        exampleHiragana: "あさは へやが しずかです。",
+        exampleRomaji: "asa wa heya ga shizuka desu.",
+        exampleEn: "The room is quiet in the morning.",
+      },
+      {
+        char: "歩",
+        level: "JLPT N4",
+        meaning: "Walk",
+        hiragana: "ある(く) ・ ホ / ブ",
+        romaji: "aru(ku) · ho / bu",
+        exampleJp: "毎日少し歩きます。",
+        exampleHiragana: "まいにち すこし あるきます。",
+        exampleRomaji: "mainichi sukoshi arukimasu.",
+        exampleEn: "I walk a little every day.",
+      },
+      {
+        char: "休",
+        level: "JLPT N5",
+        meaning: "Rest / Break",
+        hiragana: "やす(む) ・ キュウ",
+        romaji: "yasu(mu) · kyuu",
+        exampleJp: "今日はゆっくり休みます。",
+        exampleHiragana: "きょうは ゆっくり やすみます。",
+        exampleRomaji: "kyou wa yukkuri yasumimasu.",
+        exampleEn: "Today I will rest slowly.",
+      },
+    ];
+
+    const MOVEMENT_PROMPTS = [
+      {
+        title: "10 min · Yin Yoga Dragon Pose",
+        body: "Five minutes per side. Let the hips soften and keep your breathing slow through the nose.",
+        minutes: 10,
+      },
+      {
+        title: "15 min · Shiatsu Acupressure Mat",
+        body: "Lie flat with bent knees or a thin shirt if needed. Focus on long, unforced exhales.",
+        minutes: 15,
+      },
+      {
+        title: "3 × 15 · Resistance Band Pull-Aparts",
+        body: "Open the chest after sitting or teaching prep. Keep shoulders dropped away from your ears.",
+        minutes: 5,
+      },
+    ];
+
+    const EVENING_QUOTES = [
+      {
+        text: "“You have power over your mind—not outside events. Realize this, and you will find strength.”",
+        author: "— Often attributed to Marcus Aurelius (modern paraphrase)",
+      },
+      {
+        text: "“Muddy water is best cleared by leaving it alone.”",
+        author: "— Alan Watts",
+      },
+      {
+        text: "“The privilege of a lifetime is to become who you truly are.”",
+        author: "— Often attributed to Carl Jung (source unverified)",
+      },
+    ];
+
+    /* =====================================================================
+       STATE
+       ===================================================================== */
+    const state = {
+      mode: new Date().getHours() >= CONFIG.eveningSwitchHour ? "evening" : "day",
+      kanjiIndex: 0,
+      movementIndex: 0,
+      quoteIndex: 0,
+      timerSeconds: 0,
+      timerInterval: null,
+    };
+
+    /* =====================================================================
+       CLOCK & FASTING WINDOW
+       ===================================================================== */
+    function updateClockAndFasting() {
+      const now = new Date();
+      document.getElementById("clock").textContent = now.toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+      document.getElementById("date").textContent = now.toLocaleDateString("en-GB", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      });
+
+      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+      const startMinutes = CONFIG.eatingStartHour * 60 + CONFIG.eatingStartMinute;
+      const endMinutes = CONFIG.eatingEndHour * 60 + CONFIG.eatingEndMinute;
+
+      const statusEl = document.getElementById("fasting-status");
+      const subEl = document.getElementById("fasting-sub");
+      const progressEl = document.getElementById("fasting-progress");
+      const pctEl = document.getElementById("fasting-pct");
+
+      if (currentMinutes >= startMinutes && currentMinutes < endMinutes) {
+        const total = endMinutes - startMinutes;
+        const elapsed = currentMinutes - startMinutes;
+        const remaining = total - elapsed;
+        const pct = Math.min(100, Math.round((elapsed / total) * 100));
+
+        statusEl.textContent = "Eating Window Open";
+        subEl.textContent = `${formatDuration(remaining)} remaining`;
+        progressEl.style.width = `${pct}%`;
+        pctEl.textContent = `${pct}%`;
+      } else {
+        const fastTotal = 24 * 60 - (endMinutes - startMinutes);
+        const fastElapsed =
+          currentMinutes >= endMinutes
+            ? currentMinutes - endMinutes
+            : 24 * 60 - endMinutes + currentMinutes;
+        const remaining = fastTotal - fastElapsed;
+        const pct = Math.min(100, Math.round((fastElapsed / fastTotal) * 100));
+
+        statusEl.textContent = "Fasting Window";
+        subEl.textContent = `Opens in ${formatDuration(remaining)}`;
+        progressEl.style.width = `${pct}%`;
+        pctEl.textContent = `${pct}%`;
+      }
+    }
+
+    function formatDuration(totalMinutes) {
+      const h = Math.floor(totalMinutes / 60);
+      const m = totalMinutes % 60;
+      return `${h}h ${String(m).padStart(2, "0")}m`;
+    }
+
+    /* =====================================================================
+       RENDERERS
+       ===================================================================== */
+    function renderKanji() {
+      const k = KANJI_LIST[state.kanjiIndex];
+      document.getElementById("kanji-level").textContent = k.level;
+      document.getElementById("kanji-char").textContent = k.char;
+      document.getElementById("kanji-meaning").textContent = k.meaning;
+      document.getElementById("kanji-reading").textContent = k.hiragana;
+      document.getElementById("kanji-romaji").textContent = k.romaji;
+      document.getElementById("example-jp").textContent = k.exampleJp;
+      document.getElementById("example-reading").textContent = `${k.exampleHiragana} (${k.exampleRomaji})`;
+      document.getElementById("example-en").textContent = k.exampleEn;
+    }
+
+    function renderAdaptiveCard() {
+      const isDay = state.mode === "day";
+      document.body.dataset.mode = state.mode;
+      document.getElementById("btn-day").classList.toggle("active", isDay);
+      document.getElementById("btn-evening").classList.toggle("active", !isDay);
+
+      document.getElementById("adaptive-label").textContent = isDay
+        ? "Movement & Recovery"
+        : "Evening Reflection";
+      document.getElementById("adaptive-day").hidden = !isDay;
+      document.getElementById("adaptive-evening").hidden = isDay;
+
+      if (isDay) {
+        const m = MOVEMENT_PROMPTS[state.movementIndex];
+        document.getElementById("movement-title").textContent = m.title;
+        document.getElementById("movement-body").textContent = m.body;
+        document.getElementById("card-adaptive").classList.remove("done");
+        resetTimer();
+      } else {
+        const q = EVENING_QUOTES[state.quoteIndex];
+        document.getElementById("quote-text").textContent = q.text;
+        document.getElementById("quote-author").textContent = q.author;
+        resetTimer();
+      }
+    }
+
+    /* =====================================================================
+       TIMER
+       ===================================================================== */
+    function resetTimer() {
+      clearInterval(state.timerInterval);
+      state.timerInterval = null;
+      state.timerSeconds = 0;
+      document.getElementById("timer-display").textContent = "";
+      document.getElementById("btn-timer").textContent = "Start Timer";
+    }
+
+    function toggleTimer() {
+      const display = document.getElementById("timer-display");
+      const btn = document.getElementById("btn-timer");
+
+      if (state.timerInterval) {
+        resetTimer();
+        return;
+      }
+
+      const minutes = MOVEMENT_PROMPTS[state.movementIndex].minutes;
+      const endsAt = Date.now() + minutes * 60000;
+      btn.textContent = "Stop";
+
+      const tick = () => {
+        state.timerSeconds = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+        const m = Math.floor(state.timerSeconds / 60);
+        const s = state.timerSeconds % 60;
+        display.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+        if (state.timerSeconds <= 0) {
+          resetTimer();
+          display.textContent = "Complete";
+          return;
+        }
+      };
+
+      tick();
+      state.timerInterval = setInterval(tick, 1000);
+    }
+
+    
+    /* EVENT LISTENERS & INIT */
+    const $ = (id) => document.getElementById(id);
+    const scheduledMode = () => {
+      const h = new Date().getHours();
+      return h >= CONFIG.eveningSwitchHour || h < 5 ? "evening" : "day";
+    };
+    const dayNumber = () => {
+      const d = new Date();
+      return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+    };
+    let lastScheduled = scheduledMode();
+    let lastDay = dayNumber();
+
+    function setMode(mode) {
+      state.mode = mode;
+      renderAdaptiveCard();
+    }
+
+    function newDay() {
+      state.kanjiIndex = dayNumber() % KANJI_LIST.length;
+      state.quoteIndex = dayNumber() % EVENING_QUOTES.length;
+      renderKanji();
+    }
+
+    function heartbeat() {
+      updateClockAndFasting();
+      if (dayNumber() !== lastDay) {
+        lastDay = dayNumber();
+        newDay();
+        renderAdaptiveCard();
+      }
+      // Switch at 19:00 and 05:00; a manual choice holds until the next switch
+      if (scheduledMode() !== lastScheduled) {
+        lastScheduled = scheduledMode();
+        setMode(lastScheduled);
+      }
+      // Nudge the layout a few pixels to reduce OLED burn-in
+      const step = Math.floor(Date.now() / 180000) % 4;
+      const [x, y] = [[0, 0], [2, 0], [2, 2], [0, 2]][step];
+      document.querySelector(".dashboard").style.transform = `translate(${x}px, ${y}px)`;
+    }
+
+    $("btn-day").addEventListener("click", () => setMode("day"));
+    $("btn-evening").addEventListener("click", () => setMode("evening"));
+    $("btn-next-kanji").addEventListener("click", () => {
+      state.kanjiIndex = (state.kanjiIndex + 1) % KANJI_LIST.length;
+      renderKanji();
+    });
+    $("btn-next-adaptive").addEventListener("click", () => {
+      if (state.mode === "day") state.movementIndex = (state.movementIndex + 1) % MOVEMENT_PROMPTS.length;
+      else state.quoteIndex = (state.quoteIndex + 1) % EVENING_QUOTES.length;
+      renderAdaptiveCard();
+    });
+    $("btn-timer").addEventListener("click", toggleTimer);
+    $("btn-done").addEventListener("click", () => {
+      resetTimer();
+      $("card-adaptive").classList.toggle("done");
+    });
+
+    /* Keep the screen on, where the browser allows it */
+    let wakeLock = null;
+    let wantAwake = true;
+    function showAwake() {
+      $("btn-awake").classList.toggle("active", !!wakeLock);
+      $("btn-awake").setAttribute("aria-pressed", String(!!wakeLock));
+    }
+    async function lockScreen() {
+      try {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; showAwake(); });
+      } catch (e) {
+      }
+      showAwake();
+    }
+    if ("wakeLock" in navigator) {
+      $("btn-awake").hidden = false;
+      lockScreen();
+      $("btn-awake").addEventListener("click", () => {
+        wantAwake = !wakeLock;
+        if (wantAwake) lockScreen();
+        else wakeLock.release();
+      });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      heartbeat();
+      if (wantAwake && !wakeLock) lockScreen();
+    });
+
+    /* LIVE WEATHER (Open-Meteo, no key needed) */
+    const PLACES = [
+      { name: "Matsumoto", lat: 36.238, lon: 137.972 },
+      { name: "Hotaka", lat: 36.340, lon: 137.883 },
+    ];
+    let place = 0;
+    try { place = Number(localStorage.getItem("place")) === 1 ? 1 : 0; } catch (e) {}
+
+    function describe(c) {
+      if (c === 0) return "Clear";
+      if (c <= 2) return "Partly cloudy";
+      if (c === 3) return "Overcast";
+      if (c <= 48) return "Fog";
+      if (c <= 57) return "Drizzle";
+      if (c <= 67) return "Rain";
+      if (c <= 77) return "Snow";
+      if (c <= 82) return "Rain showers";
+      if (c <= 86) return "Snow showers";
+      return "Thunderstorm";
+    }
+
+    function showWeather(w) {
+      $("wx-temp").textContent = w ? `${Math.round(w.temp)}°C` : "--°C";
+      $("wx-desc").textContent = w ? describe(w.code) : "No weather yet";
+      $("wx-hum").textContent = w ? `${w.hum}%` : "--";
+      $("wx-wind").textContent = w ? `${Math.round(w.wind)} km/h` : "--";
+      $("wx-aqi").textContent = w && w.aqi != null ? Math.round(w.aqi) : "--";
+      $("wx-status").textContent = w
+        ? `Updated ${new Date(w.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
+        : "Offline";
+    }
+
+    const saved = (i) => {
+      try { return JSON.parse(localStorage.getItem("wx" + i)); } catch (e) { return null; }
+    };
+
+    async function getJson(url) {
+      const r = await fetch(url, { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }
+
+    async function loadWeather() {
+      const i = place;
+      const p = PLACES[i];
+      const q = `latitude=${p.lat}&longitude=${p.lon}&timezone=Asia%2FTokyo`;
+      try {
+        const [f, air] = await Promise.all([
+          getJson(`https://api.open-meteo.com/v1/forecast?${q}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code`),
+          getJson(`https://air-quality-api.open-meteo.com/v1/air-quality?${q}&current=us_aqi`).catch(() => null),
+        ]);
+        const c = f.current;
+        const w = { temp: c.temperature_2m, hum: c.relative_humidity_2m, wind: c.wind_speed_10m, code: c.weather_code, aqi: air && air.current.us_aqi, at: Date.now() };
+        try { localStorage.setItem("wx" + i, JSON.stringify(w)); } catch (e) {}
+        if (i === place) showWeather(w);
+      } catch (e) {
+        if (i !== place) return;
+        showWeather(saved(i));
+        if (saved(i)) $("wx-status").textContent = "Offline · " + $("wx-status").textContent;
+      }
+    }
+
+    function showPlace() {
+      $("btn-place").textContent = PLACES[place].name;
+      showWeather(saved(place));
+      loadWeather();
+    }
+    $("btn-place").addEventListener("click", () => {
+      place = 1 - place;
+      try { localStorage.setItem("place", place); } catch (e) {}
+      showPlace();
+    });
+    window.addEventListener("online", loadWeather);
+    setInterval(loadWeather, 15 * 60000);
+
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+
+    showPlace();
+    newDay();
+    renderAdaptiveCard();
+    heartbeat();
+    setInterval(heartbeat, 1000);
+</script>
+
+</body>
+</html>
